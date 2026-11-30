@@ -1,0 +1,93 @@
+name: FerbTools release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ferbtools-release
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      eligible: ${{ steps.version.outputs.eligible }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check version and existing releases
+        id: version
+        uses: actions/github-script@v9
+        with:
+          script: |
+            await require('./scripts/release.cjs').detect({ github, context, core });
+
+  release:
+    needs: detect
+    if: needs.detect.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      RELEASE_VERSION: ${{ needs.detect.outputs.version }}
+      RELEASE_TAG: ${{ needs.detect.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recheck release guard
+        id: guard
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const release = require('./scripts/release.cjs');
+            const version = release.verifyVersions();
+            if (version !== process.env.RELEASE_VERSION) throw new Error('Release version changed.');
+            core.setOutput('publish', String(await release.canPublish({ github, context, version })));
+      - uses: actions/setup-node@v4
+        if: steps.guard.outputs.publish == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Test and build production package
+        if: steps.guard.outputs.publish == 'true'
+        shell: bash
+        run: |
+          if [[ -s "$HOME/.nvm/nvm.sh" ]]; then
+            source "$HOME/.nvm/nvm.sh"
+          else
+            export NVM_DIR="$RUNNER_TEMP/ferbtools-nvm"
+            git clone --depth 1 --branch v0.40.3 https://github.com/nvm-sh/nvm.git "$NVM_DIR"
+            source "$NVM_DIR/nvm.sh"
+          fi
+          nvm install
+          nvm use
+          npm ci
+          node scripts/release.cjs
+          node --test tests/*.test.cjs
+          npm run pack:production
+          node -e 'const fs=require("node:fs"); const manifest=JSON.parse(fs.readFileSync("dist/manifest.json","utf8")); if(manifest.version!==process.env.RELEASE_VERSION) throw Error("Built version mismatch");'
+          unzip -p ferbtools-production.zip manifest.json > "$RUNNER_TEMP/ferbtools-manifest.json"
+          node -e 'const fs=require("node:fs"); const path=require("node:path"); if(JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP,"ferbtools-manifest.json"),"utf8")).version!==process.env.RELEASE_VERSION) throw Error("ZIP version mismatch");'
+          sha256sum ferbtools-production.zip > ferbtools-production.zip.sha256
+          node scripts/release.cjs notes > "$RUNNER_TEMP/ferbtools-release-notes.md"
+      - name: Upload package and publish release
+        if: steps.guard.outputs.publish == 'true'
+        shell: bash
+        run: |
+          if ! gh release view "$RELEASE_TAG" --json id > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "FerbTools $RELEASE_TAG" --notes-file "$RUNNER_TEMP/ferbtools-release-notes.md" --draft
+          fi
+          gh release edit "$RELEASE_TAG" --title "FerbTools $RELEASE_TAG" --notes-file "$RUNNER_TEMP/ferbtools-release-notes.md"
+          gh release upload "$RELEASE_TAG" ferbtools-production.zip ferbtools-production.zip.sha256 --clobber
+          gh release edit "$RELEASE_TAG" --draft=false --latest

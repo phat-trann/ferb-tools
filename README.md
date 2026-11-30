@@ -2,7 +2,7 @@
 
 A Chrome extension for check-in reminders, SFCC content exports, and personal Jira reports. Made by Ferb.
 
-Current version: `1.20.1` · [Download](https://github.com/phat-trann/ferb-tools/releases) · [Version history](CHANGELOG.md)
+Current version: `1.21.0` · [Download](https://github.com/phat-trann/ferb-tools/releases) · [Version history](CHANGELOG.md)
 
 ## Features
 
@@ -12,8 +12,7 @@ Current version: `1.20.1` · [Download](https://github.com/phat-trann/ferb-tools
 | Content Asset Export | Export one SFCC content asset as XML from its detail page. |
 | Content Asset List Export | Export multiple assets into one XML file from the content search page. |
 | Monthly KPI | Review work time, deadlines, bug fixing, production issues, and NCs for a selected month. |
-| Jira Work Plan | Generate an editable plan with overdue tasks, upcoming deadlines, and estimates. |
-| Jira Result | Generate an editable work result report for a selected date. |
+| Jira Work Plan | Copy editable Yesterday / Today tables with worklogs, estimates, blank notes, and ticket exclusions. |
 | Fix SFCC Toolkit URL | Automatically correct Storefront Editing links on STG and DEV sites. |
 
 ## Install
@@ -27,12 +26,19 @@ Current version: `1.20.1` · [Download](https://github.com/phat-trann/ferb-tools
 Open FerbTools from the Chrome toolbar. Select the gear icon for Settings.
 
 - Choose Light, Dark, or System appearance and hide tools you do not use.
+- Exclude ticket IDs from both Work Plan tables and their workload totals in Settings. Separate IDs with newlines, commas, or semicolons.
 - Set check-in hours and rounding, SFCC locales and site mapping, or Jira/1Office URLs, Role, and report queries.
 - For SFCC exports, open the content detail page for one asset or the content search page for multiple assets.
 - For Jira and KPI tools, sign in to Jira and 1Office as needed. FerbTools opens or reuses their tabs automatically.
-- Select a month and press **Start** for KPI, or use **Run Plan** / **Run Result** and **Copy** for reports.
+- Select a month and press **Start** for KPI, or use **Run Plan** and **Copy** for reports.
 
 ### Monthly KPI
+
+Paid annual leave (`1P`) and unpaid leave (`0KL`) do not count as working days.
+
+Work Plan uses your previous weekday's worklogs (Friday on Monday). From My tasks JQL, Today includes open tasks due today, overdue, or starting today; workload is compared with an 8-hour day.
+
+Fill in Today’s hours yourself: the heading shows `h/8h`, and each ticket shows `h/OE`, with OE taken from Jira’s Original Estimate.
 
 The current month is selected by default. Calculations run through yesterday, using actual attendance from 1Office.
 
@@ -63,6 +69,7 @@ Load `dist` as an unpacked extension. After `nvm use`, these commands are availa
 | --- | --- |
 | `npm run watch` | Rebuild while editing. |
 | `npm run typecheck` | Check TypeScript. |
+| `npm run version:check` | Verify release versions and changelog notes. |
 | `node --test tests/*.test.cjs` | Run regression tests. |
 | `npm run pack:production` | Typecheck, build, and create `ferbtools-production.zip`. |
 
@@ -75,3 +82,5 @@ Group related changes into one release. Use a patch for fixes, a minor version f
 1. Keep versions aligned in `package.json`, `package-lock.json`, `static/manifest.json`, `static/pages/popup.html`, this README, and `docs/index.html`.
 2. Summarize the release in [CHANGELOG.md](CHANGELOG.md).
 3. Run `nvm use`, tests, and `npm run pack:production`. Check the extension in Chrome and confirm the ZIP manifest has the same version.
+
+Push to `main` after increasing the version. GitHub Actions runs tests, builds the ZIP, and publishes `v<version>` with the package, SHA-256 checksum, and notes from CHANGELOG. Unchanged or already published versions are skipped. You can retry an unpublished version from **Actions → FerbTools release → Run workflow** on `main`; an existing version tag must point to the same commit.

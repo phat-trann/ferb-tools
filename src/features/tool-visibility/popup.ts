@@ -7,7 +7,6 @@ namespace FerbToolsVisibilityPopupFeature {
     contentAssetList: boolean;
     monthlyKpi: boolean;
     jiraWorkPlan: boolean;
-    jiraResult: boolean;
   }
 
   export interface Elements {
@@ -16,19 +15,16 @@ namespace FerbToolsVisibilityPopupFeature {
     contentAssetListInput: HTMLInputElement;
     monthlyKpiInput: HTMLInputElement;
     jiraWorkPlanInput: HTMLInputElement;
-    jiraResultInput: HTMLInputElement;
     checkInSettings: HTMLElement;
     contentAssetSettings: HTMLElement;
     jiraSettings: HTMLElement;
     monthlyKpiAttendanceSetting: HTMLElement;
     monthlyKpiParallelSetting: HTMLElement;
     jiraReportMyTasksSetting: HTMLElement;
-    jiraReportTodayDoneSetting: HTMLElement;
     contentAssetCard: HTMLElement;
     contentAssetListCard: HTMLElement;
     monthlyKpiCard: HTMLElement;
     jiraWorkPlanCard: HTMLElement;
-    jiraResultCard: HTMLElement;
     emptyState: HTMLParagraphElement;
     checkInEnabledInput: HTMLInputElement;
   }
@@ -46,7 +42,6 @@ namespace FerbToolsVisibilityPopupFeature {
       elements.contentAssetListInput,
       elements.monthlyKpiInput,
       elements.jiraWorkPlanInput,
-      elements.jiraResultInput,
     ];
 
     inputs.forEach((input: HTMLInputElement): void => {
@@ -91,7 +86,6 @@ namespace FerbToolsVisibilityPopupFeature {
         contentAssetList: elements.contentAssetListInput.checked,
         monthlyKpi: elements.monthlyKpiInput.checked,
         jiraWorkPlan: elements.jiraWorkPlanInput.checked,
-        jiraResult: elements.jiraResultInput.checked,
       };
     }
 
@@ -101,21 +95,18 @@ namespace FerbToolsVisibilityPopupFeature {
       elements.contentAssetListInput.checked = settings.contentAssetList;
       elements.monthlyKpiInput.checked = settings.monthlyKpi;
       elements.jiraWorkPlanInput.checked = settings.jiraWorkPlan;
-      elements.jiraResultInput.checked = settings.jiraResult;
 
       elements.checkInSettings.hidden = !settings.checkIn;
       elements.contentAssetSettings.hidden = !settings.contentAsset && !settings.contentAssetList;
-      elements.jiraSettings.hidden = !settings.monthlyKpi && !settings.jiraWorkPlan && !settings.jiraResult;
+      elements.jiraSettings.hidden = !settings.monthlyKpi && !settings.jiraWorkPlan;
+      elements.jiraReportMyTasksSetting.hidden = !settings.jiraWorkPlan;
+      elements.emptyState.hidden = settings.contentAsset || settings.contentAssetList || settings.monthlyKpi || settings.jiraWorkPlan;
       elements.monthlyKpiAttendanceSetting.hidden = !settings.monthlyKpi;
       elements.monthlyKpiParallelSetting.hidden = !settings.monthlyKpi;
-      elements.jiraReportMyTasksSetting.hidden = !settings.jiraWorkPlan && !settings.jiraResult;
-      elements.jiraReportTodayDoneSetting.hidden = !settings.jiraResult;
       elements.contentAssetCard.hidden = !settings.contentAsset;
       elements.contentAssetListCard.hidden = !settings.contentAssetList;
       elements.monthlyKpiCard.hidden = !settings.monthlyKpi;
       elements.jiraWorkPlanCard.hidden = !settings.jiraWorkPlan;
-      elements.jiraResultCard.hidden = !settings.jiraResult;
-      elements.emptyState.hidden = settings.contentAsset || settings.contentAssetList || settings.monthlyKpi || settings.jiraWorkPlan || settings.jiraResult;
     }
 
     async function disableCheckInReminder(): Promise<void> {
@@ -137,7 +128,6 @@ namespace FerbToolsVisibilityPopupFeature {
       contentAssetList: true,
       monthlyKpi: true,
       jiraWorkPlan: true,
-      jiraResult: true,
     };
     if (!isRecord(candidate)) {
       return defaults;
@@ -148,7 +138,6 @@ namespace FerbToolsVisibilityPopupFeature {
       contentAssetList: typeof candidate.contentAssetList === 'boolean' ? candidate.contentAssetList : defaults.contentAssetList,
       monthlyKpi: typeof candidate.monthlyKpi === 'boolean' ? candidate.monthlyKpi : defaults.monthlyKpi,
       jiraWorkPlan: typeof candidate.jiraWorkPlan === 'boolean' ? candidate.jiraWorkPlan : typeof candidate.jiraReport === 'boolean' ? candidate.jiraReport : defaults.jiraWorkPlan,
-      jiraResult: typeof candidate.jiraResult === 'boolean' ? candidate.jiraResult : typeof candidate.jiraReport === 'boolean' ? candidate.jiraReport : defaults.jiraResult,
     };
   }
 

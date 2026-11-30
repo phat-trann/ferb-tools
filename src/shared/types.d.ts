@@ -104,9 +104,7 @@ interface ContentAssetExportProgressMessage {
 }
 
 interface JiraReportGenerateMessage {
-  type: "RUN_JIRA_REPORT_GENERATE_V6";
-  mode: "work" | "result";
-  resultDate: string;
+  type: "RUN_JIRA_REPORT_GENERATE_V7";
   settings: JiraReportSettings;
 }
 
@@ -114,12 +112,11 @@ interface JiraReportSettings {
   siteUrl: string;
   role: string;
   myTasksJql: string;
-  todayDoneJql: string;
+  excludedTicketIds: string[];
 }
 
 interface JiraReportResult {
   workHtml: string;
-  resultHtml: string;
   warnings: string[];
 }
 

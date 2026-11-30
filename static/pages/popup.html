@@ -718,6 +718,11 @@
         color: var(--link) !important;
       }
 
+      #jira-report-work-preview { max-height: 320px; }
+      .report-preview table { min-width: 760px; border-collapse: collapse; }
+      .report-preview th { background: var(--surface-soft); }
+      .report-preview td:last-child { min-width: 80px; }
+
       .worklog-preview {
         max-height: 220px;
         padding: 8px;
@@ -873,7 +878,7 @@
             </div>
           </div>
           <div class="top-actions">
-            <span id="version" class="version-pill">v1.20.1</span>
+            <span id="version" class="version-pill">v1.21.0</span>
             <button id="settings-open-button" class="icon-button" type="button" title="Settings" aria-label="Open settings" aria-controls="settings-drawer" aria-expanded="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <circle cx="12" cy="12" r="3"></circle>
@@ -937,13 +942,6 @@
                     <span>Jira Work Plan</span>
                     <label class="switch" title="Hiện hoặc ẩn Jira Work Plan">
                       <input id="visible-jira-work-plan" type="checkbox" checked>
-                      <span aria-hidden="true"></span>
-                    </label>
-                  </div>
-                  <div class="settings-toggle-row">
-                    <span>Jira Result</span>
-                    <label class="switch" title="Hiện hoặc ẩn Jira Result">
-                      <input id="visible-jira-result" type="checkbox" checked>
                       <span aria-hidden="true"></span>
                     </label>
                   </div>
@@ -1039,14 +1037,17 @@
                     <input id="jira-report-role" type="text" value="DEV" placeholder="DEV">
                   </label>
                 </div>
-                <label id="jira-report-my-tasks-setting">
+                <div id="jira-report-my-tasks-setting" class="report-block">
+                  <label>
                   My tasks JQL
                   <textarea id="jira-report-my-tasks-jql" spellcheck="false">assignee = currentUser() AND statusCategory != Done ORDER BY duedate ASC</textarea>
-                </label>
-                <label id="jira-report-today-done-setting">
-                  Result JQL (ngày được thêm tự động)
-                  <textarea id="jira-report-today-done-jql" spellcheck="false">assignee = currentUser() AND statusCategory = Done ORDER BY updated DESC</textarea>
-                </label>
+                  </label>
+                  <label>
+                  <span>Ticket IDs loại khỏi Work Plan (cả Yesterday và Today)</span>
+                  <textarea id="jira-report-excluded-ticket-ids" spellcheck="false" placeholder="TE20-12345, TE20-67890" aria-label="Ticket IDs loại khỏi Work Plan"></textarea>
+                  <span>Ngăn cách bằng xuống dòng, dấu phẩy hoặc chấm phẩy. Tự lưu khi thay đổi.</span>
+                  </label>
+                </div>
               </section>
             </div>
           </section>
@@ -1135,31 +1136,6 @@
                   <button id="jira-report-copy-work-button" class="report-copy-button" type="button">Copy</button>
                 </div>
                 <div id="jira-report-work-preview" class="report-preview" contenteditable="true"></div>
-              </div>
-            </div>
-          </details>
-
-          <details id="jira-result-section" class="tool-card">
-            <summary class="tool-summary">
-              <div>
-                <h2>Jira Result</h2>
-              </div>
-              <span class="summary-actions">
-                  <button id="jira-result-generate-button" class="tool-button" type="button">Run Result</button>
-                <span class="expand-pill" aria-hidden="true">›</span>
-              </span>
-            </summary>
-            <div class="tool-setup">
-              <label>
-                Result date
-                <input id="jira-result-date" type="date">
-              </label>
-              <div class="report-block">
-                <div class="report-header">
-                  <span>Result</span>
-                  <button id="jira-report-copy-result-button" class="report-copy-button" type="button">Copy</button>
-                </div>
-                <div id="jira-report-result-preview" class="report-preview" contenteditable="true"></div>
               </div>
             </div>
           </details>

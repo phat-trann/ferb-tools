@@ -1,6 +1,16 @@
 # Version history
 
-Current version: `1.20.1`. Related patch releases are grouped below.
+Current version: `1.21.0`. Related patch releases are grouped below.
+
+## 1.21.0
+
+- Automatically creates GitHub Releases and production ZIPs when the version increases on main.
+- Adds blank lines between Work Plan headings and tables, and removes the trailing TS/OE explanation.
+- Combines Yesterday and Today in one editable Work Plan table report, replacing Jira Result.
+- Uses personal worklogs for Yesterday; Today leaves editable `h/8h` totals and `h/OE` per ticket, with original estimates from Jira and blank notes.
+- Includes open tickets starting today alongside tickets due today or overdue.
+- Adds saved ticket exclusions for both report sections and workload totals.
+- Excludes paid annual leave from KPI working-day requirements.
 
 ## 1.20.0–1.20.1
 

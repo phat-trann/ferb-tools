@@ -1,7 +1,7 @@
 namespace FerbToolsJiraReportContentFeature {
-  const WINDOW_FLAG = '__ferbToolsJiraReportBootstrappedV6__';
+  const WINDOW_FLAG = '__ferbToolsJiraReportBootstrappedV7__';
   const PAGE_SIZE = 100;
-  const ISSUE_FIELDS: string[] = ['key', 'summary', 'status', 'timeestimate', 'duedate', 'parent'];
+  const ISSUE_FIELDS: string[] = ['key', 'summary', 'status', 'timeoriginalestimate', 'duedate', 'customfield_10015', 'parent'];
 
   interface JiraIssueRow {
     key: string;
@@ -9,8 +9,10 @@ namespace FerbToolsJiraReportContentFeature {
     parent: string;
     summary: string;
     isDone: boolean;
-    estimation: string;
+    originalSeconds: number;
+    statusName: string;
     dueDate: Date | null;
+    startDate: Date | null;
   }
 
   if (!(window as unknown as Record<string, unknown>)[WINDOW_FLAG]) {
@@ -26,7 +28,7 @@ namespace FerbToolsJiraReportContentFeature {
           return;
         }
 
-        generateReportsHTML(message.settings, message.mode, message.resultDate)
+        generateReportsHTML(message.settings)
           .then((report: JiraReportResult): void => {
             sendResponse({ success: true, report });
           })
@@ -43,89 +45,83 @@ namespace FerbToolsJiraReportContentFeature {
     );
   }
 
-  async function generateReportsHTML(settings: JiraReportSettings, mode: 'work' | 'result', resultDate: string): Promise<JiraReportResult> {
-    if (window.location.origin !== normalizeOrigin(settings.siteUrl)) {
-      throw new Error('Tab hiện tại không khớp Jira site URL đã cấu hình.');
-    }
-
-    if (mode === 'result') {
-      const selectedDate: Date = parseDateInput(resultDate);
-      const resultJql: string = buildResultJql(settings.todayDoneJql, resultDate);
-      const [myself, myTaskRows, doneRows]: [Record<string, unknown>, JiraIssueRow[], JiraIssueRow[]] = await Promise.all([
-        fetchJiraRecord('/rest/api/3/myself'),
-        searchIssues(settings.myTasksJql),
-        searchIssues(resultJql),
-      ]);
-      const displayName: string = readRequiredString(myself.displayName, 'Jira API không trả về display name của user hiện tại.');
-      const reportOwner: string = [displayName, normalizeText(settings.role)].filter(Boolean).join(' ');
-      const openCount: number = myTaskRows.filter((row: JiraIssueRow): boolean => !row.isDone).length;
-      return {
-        workHtml: '',
-        resultHtml: buildResultHtml(reportOwner, formatDateDDMMYYYY(selectedDate), doneRows, openCount),
-        warnings: [],
-      };
-    }
-
-    const [myself, myTaskRows]: [Record<string, unknown>, JiraIssueRow[]] = await Promise.all([
+  async function generateReportsHTML(settings: JiraReportSettings): Promise<JiraReportResult> {
+    if (window.location.origin !== normalizeOrigin(settings.siteUrl)) throw new Error('Tab hiện tại không khớp Jira site URL.');
+    const today = startOfDay(new Date());
+    let previous = addDays(today, -1);
+    while (previous.getDay() === 0 || previous.getDay() === 6) previous = addDays(previous, -1);
+    const previousKey = dateKey(previous);
+    const [myself, yesterdayRows, openRows] = await Promise.all([
       fetchJiraRecord('/rest/api/3/myself'),
+      searchIssues(`worklogAuthor = currentUser() AND worklogDate = "${previousKey}"`),
       searchIssues(settings.myTasksJql),
     ]);
-    const displayName: string = readRequiredString(myself.displayName, 'Jira API không trả về display name của user hiện tại.');
-    const reportOwner: string = [displayName, normalizeText(settings.role)].filter(Boolean).join(' ');
-    const today: Date = startOfDay(new Date());
-    const tomorrow: Date = addDays(today, 1);
-    const weekStart: Date = startOfWeekMonday(today);
-    const nextWeekStart: Date = addDays(weekStart, 7);
-    const delayed: JiraIssueRow[] = [];
-    const needToday: JiraIssueRow[] = [];
-    const thisWeekInProgress: JiraIssueRow[] = [];
-
-    myTaskRows.forEach((row: JiraIssueRow): void => {
-      const due: Date | null = row.dueDate;
-      if (!due || row.isDone) {
-        return;
-      }
-
-      const dueTime: number = due.getTime();
-      if (dueTime < today.getTime()) {
-        delayed.push(row);
-      }
-
-      if (dueTime >= today.getTime() && dueTime < tomorrow.getTime()) {
-        needToday.push(row);
-      }
-
-      if (dueTime >= weekStart.getTime() && dueTime < nextWeekStart.getTime() && dueTime >= today.getTime()) {
-        thisWeekInProgress.push(row);
-      }
-    });
-
-    const todayText: string = formatDateDDMMYYYY(today);
+    const accountId = readRequiredString(myself.accountId, 'Không xác định được Jira user.');
+    const excludedIds = new Set((settings.excludedTicketIds ?? []).map(key => key.trim().toUpperCase()));
+    const loggedRows: Array<{ row: JiraIssueRow; seconds: number }> = [];
+    for (const row of yesterdayRows) {
+      if (excludedIds.has(row.key.toUpperCase())) continue;
+      const spent = await fetchDayWorklog(row.key, accountId, previousKey);
+      if (spent > 0) loggedRows.push({ row, seconds: spent });
+    }
+    const todayRows = openRows.filter(row => !excludedIds.has(row.key.toUpperCase()) && !row.isDone && (
+      (row.dueDate !== null && row.dueDate.getTime() <= today.getTime()) ||
+      row.startDate?.getTime() === today.getTime()
+    ));
+    const yesterdayLabel = previous.getDay() === 5 && today.getDay() === 1 ? 'Last Friday' : 'Yesterday';
     return {
-      workHtml: buildWorkPlanHtml(reportOwner, todayText, delayed, thisWeekInProgress, needToday),
-      resultHtml: '',
+      workHtml: buildTable(`1/ ${yesterdayLabel}`, loggedRows, true)
+        + '<p><br></p>'
+        + buildTable('2/ Today', todayRows.map(row => ({ row, seconds: 0 })), false),
       warnings: [],
     };
   }
 
-  function buildResultJql(configuredJql: string, resultDate: string): string {
-    parseDateInput(resultDate);
-    const orderMatch: RegExpMatchArray | null = configuredJql.match(/\s+ORDER\s+BY\s+(.+)$/i);
-    const orderBy: string = orderMatch ? ` ORDER BY ${orderMatch[1]}` : '';
-    let baseJql: string = orderMatch ? configuredJql.slice(0, orderMatch.index).trim() : configuredJql.trim();
+  function dateKey(date: Date): string {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }
 
-    baseJql = baseJql
-      .replace(/\s+AND\s+status\s+CHANGED\s+TO\s+Done\s+AFTER\s+startOfDay\(\)/gi, '')
-      .replace(/\s+AND\s+status\s+CHANGED\s+TO\s+Done\s+AFTER\s+"[^"]+"\s+BEFORE\s+"[^"]+"/gi, '')
-      .replace(/\s+AND\s+status\s+CHANGED\s+TO\s+Done\s+DURING\s*\([^)]*\)/gi, '')
-      .replace(/\s+AND\s+status\s+CHANGED\s+TO\s+Done\s+ON\s+(?:"[^"]+"|\S+)/gi, '')
-      .trim();
-
-    if (!baseJql) {
-      throw new Error('Result JQL không được để trống.');
+  async function fetchDayWorklog(key: string, accountId: string, day: string): Promise<number> {
+    let total = 0;
+    let startAt = 0;
+    const timestamp = Date.parse(day + 'T00:00:00Z');
+    while (true) {
+      const params = new URLSearchParams({
+        startAt: String(startAt), maxResults: '100',
+        startedAfter: String(timestamp - 86400000), startedBefore: String(timestamp + 172800000),
+      });
+      const page = await fetchJiraRecord(`/rest/api/3/issue/${encodeURIComponent(key)}/worklog?${params}`);
+      const logs: unknown[] = Array.isArray(page.worklogs) ? page.worklogs : [];
+      for (const log of logs) {
+        if (!isRecord(log) || !isRecord(log.author) || log.author.accountId !== accountId) continue;
+        if (readOptionalString(log.started).slice(0, 10) === day) total += seconds(log.timeSpentSeconds);
+      }
+      startAt += logs.length;
+      if (!logs.length || startAt >= seconds(page.total)) break;
     }
+    return total;
+  }
 
-    return `(${baseJql}) AND status CHANGED TO Done ON "${resultDate}"${orderBy}`;
+  function seconds(value: unknown): number {
+    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0;
+  }
+
+  function duration(value: number): string {
+    const minutes = Math.round(value / 60);
+    const hours = Math.floor(minutes / 60);
+    return (hours ? hours + 'h' : '') + (minutes % 60 ? (minutes % 60) + 'm' : '') || '0m';
+  }
+
+  function buildTable(label: string, entries: Array<{ row: JiraIssueRow; seconds: number }>, logged: boolean): string {
+    const total = entries.reduce((sum, entry) => sum + (logged ? entry.seconds : entry.row.originalSeconds), 0);
+    const heading = `<p><strong>${label} - Total workload: ${logged ? duration(total) : 'h'}/8h</strong></p>${logged ? '<p><br></p>' : ''}`;
+    const rows = entries.map(({ row, seconds: spent }) => {
+      const description = [row.summary, row.parent].filter(Boolean).map(escapeHtml).join(' | ');
+      const due = row.dueDate ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).format(row.dueDate).replace(/ /g, '-') : '';
+      const estimate = duration(row.originalSeconds);
+      return `<tr><td><a href="${escapeHtml(row.keyUrl)}">${escapeHtml(row.key)}</a></td><td>${description}</td><td>${due}</td><td>${escapeHtml(row.statusName)}</td><td>${logged ? duration(spent) : 'h'}/${estimate}</td><td><br></td></tr>`;
+    }).join('');
+    return heading + '<table><thead><tr><th>Ticket</th><th>Description</th><th>Due date</th><th>Status</th><th>TS/OE</th><th>Note</th></tr></thead><tbody>' + rows + '</tbody></table>';
   }
 
   async function searchIssues(jql: string): Promise<JiraIssueRow[]> {
@@ -199,8 +195,10 @@ namespace FerbToolsJiraReportContentFeature {
       parent: readOptionalString(parentFields.summary) || readOptionalString(parent.key),
       summary: readOptionalString(fields.summary),
       isDone: readOptionalString(statusCategory.key).toLowerCase() === 'done' || /done/i.test(statusName),
-      estimation: formatEstimation(fields.timeestimate),
+      originalSeconds: seconds(fields.timeoriginalestimate),
+      statusName,
       dueDate: parseJiraDate(fields.duedate),
+      startDate: parseJiraDate(fields.customfield_10015),
     };
   }
 
@@ -258,93 +256,6 @@ namespace FerbToolsJiraReportContentFeature {
     }
   }
 
-  function buildWorkPlanHtml(owner: string, todayText: string, delayed: JiraIssueRow[], thisWeekInProgress: JiraIssueRow[], needToday: JiraIssueRow[]): string {
-    let workHtml: string = `${escapeHtml(owner)} | Work Plan on ${todayText}`;
-    workHtml += '<ul>';
-    workHtml += buildTicketGroupHtml(`Delayed: ${delayed.length} ticket${delayed.length > 1 ? 's' : ''}`, delayed, buildTicketLineForPlan);
-    workHtml += buildTicketGroupHtml(`Tickets assigned có due date trong tuần và đang làm: ${thisWeekInProgress.length} ticket`, thisWeekInProgress, buildTicketLineForPlan);
-    workHtml += buildTicketGroupHtml(`Tickets cần hoàn thành hôm nay: ${needToday.length} ticket`, needToday, buildTicketLineForPlan);
-    workHtml += '</ul>';
-    return workHtml;
-  }
-
-  function buildResultHtml(owner: string, todayText: string, todayDoneRows: JiraIssueRow[], openCount: number): string {
-    let resultHtml: string = `${escapeHtml(owner)} | Result of work on ${todayText}`;
-    resultHtml += '<ul>';
-    resultHtml += `<li>Số tasks hoàn thành: ${todayDoneRows.length} ticket${todayDoneRows.length > 1 ? 's' : ''}`;
-
-    if (todayDoneRows.length > 0) {
-      resultHtml += '<ul>';
-      todayDoneRows.forEach((row: JiraIssueRow): void => {
-        resultHtml += `<li>${buildTicketLineForResult(row)}</li>`;
-      });
-      resultHtml += '</ul>';
-    }
-
-    resultHtml += '</li>';
-    resultHtml += `<li>Số tickets hiện có: ${openCount} ticket${openCount > 1 ? 's' : ''}</li>`;
-    resultHtml += '</ul>';
-    return resultHtml;
-  }
-
-  function buildTicketGroupHtml(title: string, rows: JiraIssueRow[], renderLine: (row: JiraIssueRow) => string): string {
-    let html: string = `<li>${escapeHtml(title)}`;
-    if (rows.length > 0) {
-      html += '<ul>';
-      rows.forEach((row: JiraIssueRow): void => {
-        html += `<li>${renderLine(row)}</li>`;
-      });
-      html += '</ul>';
-    }
-    return `${html}</li>`;
-  }
-
-  function buildTicketLineForPlan(row: JiraIssueRow): string {
-    const parts: string[] = [];
-    if (row.parent) {
-      parts.push(row.parent);
-    }
-    if (row.summary) {
-      parts.push(row.summary);
-    }
-
-    const taskText: string = parts.map(escapeHtml).join(' - ');
-    const estimationHtml: string = row.estimation ? `${taskText ? ' - ' : ''}<strong>Est: ${escapeHtml(row.estimation)}</strong>` : '';
-    return `${buildTicketLink(row)}: ${taskText}${estimationHtml}`;
-  }
-
-  function buildTicketLineForResult(row: JiraIssueRow): string {
-    return `${buildTicketLink(row)}: ${escapeHtml(row.summary)}`;
-  }
-
-  function buildTicketLink(row: JiraIssueRow): string {
-    return `<a href="${escapeAttribute(row.keyUrl)}" style="text-decoration:none; color:#0052cc;">${escapeHtml(row.key)}</a>`;
-  }
-
-  function formatEstimation(candidate: unknown): string {
-    if (typeof candidate !== 'number' || !Number.isFinite(candidate)) {
-      return '';
-    }
-
-    if (candidate <= 0) {
-      return '30 minutes';
-    }
-
-    const totalMinutes: number = Math.max(1, Math.round(candidate / 60));
-    const hours: number = Math.floor(totalMinutes / 60);
-    const minutes: number = totalMinutes % 60;
-    const parts: string[] = [];
-
-    if (hours > 0) {
-      parts.push(`${hours} hour${hours > 1 ? 's' : ''}`);
-    }
-    if (minutes > 0) {
-      parts.push(`${minutes} minute${minutes > 1 ? 's' : ''}`);
-    }
-
-    return parts.join(' ');
-  }
-
   function parseJiraDate(candidate: unknown): Date | null {
     const value: string = readOptionalString(candidate);
     const match: RegExpMatchArray | null = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -357,22 +268,6 @@ namespace FerbToolsJiraReportContentFeature {
     const day: number = Number(match[3]);
     const date: Date = new Date(year, month - 1, day);
     return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date : null;
-  }
-
-  function parseDateInput(value: string): Date {
-    const match: RegExpMatchArray | null = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!match) {
-      throw new Error('Ngày Result không hợp lệ.');
-    }
-
-    const year: number = Number(match[1]);
-    const month: number = Number(match[2]);
-    const day: number = Number(match[3]);
-    const date: Date = new Date(year, month - 1, day);
-    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
-      throw new Error('Ngày Result không hợp lệ.');
-    }
-    return date;
   }
 
   function normalizeText(value: string | null | undefined): string {
@@ -401,16 +296,6 @@ namespace FerbToolsJiraReportContentFeature {
     return nextDate;
   }
 
-  function startOfWeekMonday(date: Date): Date {
-    return addDays(startOfDay(date), -((date.getDay() + 6) % 7));
-  }
-
-  function formatDateDDMMYYYY(date: Date): string {
-    const day: string = String(date.getDate()).padStart(2, '0');
-    const month: string = String(date.getMonth() + 1).padStart(2, '0');
-    return `${day}/${month}/${date.getFullYear()}`;
-  }
-
   function escapeHtml(value: string): string {
     return value
       .replace(/&/g, '&amp;')
@@ -425,17 +310,14 @@ namespace FerbToolsJiraReportContentFeature {
   }
 
   function isGenerateMessage(message: unknown): message is JiraReportGenerateMessage {
-    if (!isRecord(message) || message.type !== 'RUN_JIRA_REPORT_GENERATE_V6' || !isRecord(message.settings)) {
+    if (!isRecord(message) || message.type !== 'RUN_JIRA_REPORT_GENERATE_V7' || !isRecord(message.settings)) {
       return false;
     }
 
     return (
       typeof message.settings.siteUrl === 'string' &&
       typeof message.settings.role === 'string' &&
-      typeof message.settings.myTasksJql === 'string' &&
-      typeof message.settings.todayDoneJql === 'string' &&
-      (message.mode === 'work' || message.mode === 'result') &&
-      typeof message.resultDate === 'string'
+      typeof message.settings.myTasksJql === 'string'
     );
   }
 

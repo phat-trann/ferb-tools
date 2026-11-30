@@ -64,7 +64,8 @@ namespace FerbToolsAttendanceContentFeature {
         return;
       }
 
-      const value: number = Number(pointText);
+      const leaveCode: string = cell.querySelector('.at-box-point sup')?.textContent?.trim() ?? '';
+      const value: number = /^P$/.test(leaveCode) ? 0 : Number(pointText);
       if (!Number.isFinite(value) || value < 0 || value > 1) {
         return;
       }

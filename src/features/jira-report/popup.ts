@@ -1,33 +1,26 @@
 namespace FerbToolsJiraReportPopupFeature {
-  const JIRA_REPORT_STORAGE_KEY = 'ferbToolsJiraReportLastReport';
+  const JIRA_REPORT_STORAGE_KEY = 'ferbToolsJiraWorkPlanTables';
   const JIRA_REPORT_SETTINGS_STORAGE_KEY = 'ferbToolsJiraReportSettings';
   const JIRA_SHARED_SETTINGS_STORAGE_KEY = 'ferbToolsJiraSharedSettings';
   const JIRA_WORKLOG_SETTINGS_STORAGE_KEY = 'ferbToolsJiraWorklogSettings';
   const DEFAULT_SITE_URL = 'https://globee-software-ecommerce.atlassian.net';
   const DEFAULT_MY_TASKS_JQL = 'assignee = currentUser() AND statusCategory != Done ORDER BY duedate ASC';
-  const LEGACY_TODAY_DONE_JQL = 'assignee = currentUser() AND statusCategory = Done AND status CHANGED TO Done AFTER startOfDay() ORDER BY updated DESC';
-  const DEFAULT_TODAY_DONE_JQL = 'assignee = currentUser() AND statusCategory = Done ORDER BY updated DESC';
   const DEFAULT_SETTINGS: JiraReportSettings = {
     siteUrl: DEFAULT_SITE_URL,
     role: 'DEV',
     myTasksJql: DEFAULT_MY_TASKS_JQL,
-    todayDoneJql: DEFAULT_TODAY_DONE_JQL,
+    excludedTicketIds: [],
   };
 
   export interface Elements {
     workSection: HTMLDetailsElement;
-    resultSection: HTMLDetailsElement;
     roleInput: HTMLInputElement;
     siteUrlInput: HTMLInputElement;
     myTasksJqlInput: HTMLTextAreaElement;
-    todayDoneJqlInput: HTMLTextAreaElement;
+    excludedTicketIdsInput: HTMLTextAreaElement;
     workGenerateButton: HTMLButtonElement;
-    resultGenerateButton: HTMLButtonElement;
-    resultDateInput: HTMLInputElement;
     copyWorkButton: HTMLButtonElement;
-    copyResultButton: HTMLButtonElement;
     workPreview: HTMLDivElement;
-    resultPreview: HTMLDivElement;
   }
 
   export interface Options {
@@ -37,19 +30,13 @@ namespace FerbToolsJiraReportPopupFeature {
 
   export function init(options: Options): void {
     const { elements, setStatus } = options;
-    let lastReport: JiraReportResult = { workHtml: '', resultHtml: '', warnings: [] };
-    let activeMode: 'work' | 'result' | null = null;
+    let lastReport: JiraReportResult = { workHtml: '', warnings: [] };
+    let busy = false;
 
     elements.workGenerateButton.addEventListener('click', (event: MouseEvent): void => {
       event.preventDefault();
       event.stopPropagation();
-      void generateReport('work');
-    });
-
-    elements.resultGenerateButton.addEventListener('click', (event: MouseEvent): void => {
-      event.preventDefault();
-      event.stopPropagation();
-      void generateReport('result');
+      void generateReport();
     });
 
     elements.copyWorkButton.addEventListener('click', (event: MouseEvent): void => {
@@ -57,31 +44,20 @@ namespace FerbToolsJiraReportPopupFeature {
       void copyPreview(elements.copyWorkButton, elements.workPreview.innerHTML);
     });
 
-    elements.copyResultButton.addEventListener('click', (event: MouseEvent): void => {
-      event.preventDefault();
-      void copyPreview(elements.copyResultButton, elements.resultPreview.innerHTML);
-    });
-
-    [elements.siteUrlInput, elements.roleInput, elements.myTasksJqlInput, elements.todayDoneJqlInput].forEach((input: HTMLInputElement | HTMLTextAreaElement): void => {
+    [elements.siteUrlInput, elements.roleInput, elements.myTasksJqlInput, elements.excludedTicketIdsInput].forEach((input: HTMLInputElement | HTMLTextAreaElement): void => {
       input.addEventListener('change', (): void => {
         void saveSettings();
       });
     });
 
-    elements.resultDateInput.value = getTodayDateInput();
     void loadSettings();
     void loadLastReport();
 
-    async function generateReport(mode: 'work' | 'result'): Promise<void> {
-      if (activeMode !== null) {
-        setStatus(activeMode === 'work' ? 'Work Plan đang được generate.' : 'Result đang được generate.');
-        return;
-      }
-
-      activeMode = mode;
-      const activeSection: HTMLDetailsElement = mode === 'work' ? elements.workSection : elements.resultSection;
-      activeSection.open = true;
-      setBusy(mode, true, mode === 'work' ? 'Đang generate Work Plan...' : 'Đang generate Result...');
+    async function generateReport(): Promise<void> {
+      if (busy) return;
+      busy = true;
+      elements.workSection.open = true;
+      setBusy(true, 'Đang lấy Work Plan và worklog...');
 
       try {
         const settings: JiraReportSettings = readSettingsFromForm();
@@ -97,9 +73,7 @@ namespace FerbToolsJiraReportPopupFeature {
         const response: JiraReportResponse = await sendTabMessage<JiraReportGenerateMessage, JiraReportResponse>(
           tab.id,
           {
-            type: 'RUN_JIRA_REPORT_GENERATE_V6',
-            mode,
-            resultDate: normalizeResultDate(elements.resultDateInput.value),
+            type: 'RUN_JIRA_REPORT_GENERATE_V7',
             settings,
           }
         );
@@ -108,24 +82,15 @@ namespace FerbToolsJiraReportPopupFeature {
           throw new Error(response.error ?? 'Generate Jira report lỗi.');
         }
 
-        lastReport = {
-          workHtml: mode === 'work' ? sanitizeReportHtml(response.report.workHtml) : lastReport.workHtml,
-          resultHtml: mode === 'result' ? sanitizeReportHtml(response.report.resultHtml) : lastReport.resultHtml,
-          warnings: response.report.warnings,
-        };
-        if (mode === 'work') {
-          elements.workPreview.innerHTML = lastReport.workHtml;
-        } else {
-          elements.resultPreview.innerHTML = lastReport.resultHtml;
-        }
+        lastReport = { workHtml: sanitizeReportHtml(response.report.workHtml), warnings: response.report.warnings };
+        renderReport(lastReport);
         await writeLastReport(lastReport);
-        const successMessage: string = mode === 'work' ? 'Đã generate Work Plan.' : `Đã generate Result ngày ${formatDateDisplay(elements.resultDateInput.value)}.`;
-        setStatus(response.report.warnings.length > 0 ? response.report.warnings.join(' ') : successMessage);
+        setStatus(response.report.warnings.length ? response.report.warnings.join(' ') : 'Đã tạo Work Plan.');
       } catch (error: unknown) {
         setStatus(error instanceof Error ? error.message : 'Generate Jira report lỗi.');
       } finally {
-        setBusy(mode, false);
-        activeMode = null;
+        setBusy(false);
+        busy = false;
       }
     }
 
@@ -152,24 +117,11 @@ namespace FerbToolsJiraReportPopupFeature {
       }
     }
 
-    function setBusy(mode: 'work' | 'result', isBusy: boolean, status?: string): void {
-      const generateButton: HTMLButtonElement = mode === 'work' ? elements.workGenerateButton : elements.resultGenerateButton;
-      const copyButton: HTMLButtonElement = mode === 'work' ? elements.copyWorkButton : elements.copyResultButton;
-
-      generateButton.disabled = isBusy;
-      copyButton.disabled = isBusy;
-      if (mode === 'result') {
-        elements.resultDateInput.disabled = isBusy;
-      }
-      elements.roleInput.disabled = isBusy;
-      elements.siteUrlInput.disabled = isBusy;
-      elements.myTasksJqlInput.disabled = isBusy;
-      elements.todayDoneJqlInput.disabled = isBusy;
-      generateButton.textContent = isBusy ? '...' : mode === 'work' ? 'Run Plan' : 'Run Result';
-
-      if (status) {
-        setStatus(status);
-      }
+    function setBusy(isBusy: boolean, status?: string): void {
+      elements.workGenerateButton.disabled = isBusy;
+      elements.copyWorkButton.disabled = isBusy;
+      elements.workGenerateButton.textContent = isBusy ? '...' : 'Run Plan';
+      if (status) setStatus(status);
     }
 
     async function loadSettings(): Promise<void> {
@@ -193,7 +145,7 @@ namespace FerbToolsJiraReportPopupFeature {
         siteUrl: normalizeSiteUrl(elements.siteUrlInput.value, DEFAULT_SETTINGS.siteUrl),
         role: normalizeRole(elements.roleInput.value, DEFAULT_SETTINGS.role),
         myTasksJql: normalizeJql(elements.myTasksJqlInput.value, DEFAULT_SETTINGS.myTasksJql),
-        todayDoneJql: normalizeJql(elements.todayDoneJqlInput.value, DEFAULT_SETTINGS.todayDoneJql),
+        excludedTicketIds: normalizeExcludedTicketIds(elements.excludedTicketIdsInput.value),
       };
     }
 
@@ -201,7 +153,7 @@ namespace FerbToolsJiraReportPopupFeature {
       elements.siteUrlInput.value = settings.siteUrl;
       elements.roleInput.value = settings.role;
       elements.myTasksJqlInput.value = settings.myTasksJql;
-      elements.todayDoneJqlInput.value = settings.todayDoneJql;
+      elements.excludedTicketIdsInput.value = settings.excludedTicketIds.join('\n');
     }
 
     async function loadLastReport(): Promise<void> {
@@ -211,7 +163,6 @@ namespace FerbToolsJiraReportPopupFeature {
         if (report) {
           lastReport = {
             workHtml: sanitizeReportHtml(report.workHtml),
-            resultHtml: sanitizeReportHtml(report.resultHtml),
             warnings: report.warnings,
           };
           renderReport(lastReport);
@@ -223,7 +174,6 @@ namespace FerbToolsJiraReportPopupFeature {
 
     function renderReport(report: JiraReportResult): void {
       elements.workPreview.innerHTML = sanitizeReportHtml(report.workHtml);
-      elements.resultPreview.innerHTML = sanitizeReportHtml(report.resultHtml);
     }
   }
 
@@ -233,7 +183,10 @@ namespace FerbToolsJiraReportPopupFeature {
     }
 
     const doc: Document = new DOMParser().parseFromString(rawHtml, 'text/html');
-    const allowedTags = new Set(['UL', 'OL', 'LI', 'STRONG', 'B', 'EM', 'I', 'BR', 'P', 'DIV', 'SPAN', 'A']);
+    doc.querySelectorAll('p').forEach((paragraph: HTMLParagraphElement): void => {
+      if (paragraph.textContent?.trim() === 'TS/OE: Time spent / Original estimate') paragraph.remove();
+    });
+    const allowedTags = new Set(['UL', 'OL', 'LI', 'STRONG', 'B', 'EM', 'I', 'BR', 'P', 'DIV', 'SPAN', 'A', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD']);
 
     function sanitizeNode(node: Node): Node | null {
       if (node.nodeType === Node.TEXT_NODE) {
@@ -259,6 +212,9 @@ namespace FerbToolsJiraReportPopupFeature {
       }
 
       const cleanElement: HTMLElement = document.createElement(tagName.toLowerCase());
+      if (tagName === 'P') cleanElement.setAttribute('style', 'margin:0;');
+      if (tagName === 'TABLE') cleanElement.setAttribute('style', 'border-collapse:collapse; width:100%;');
+      if (tagName === 'TH' || tagName === 'TD') cleanElement.setAttribute('style', 'border:1px solid #94a3b8; padding:6px; text-align:left;');
       if (tagName === 'A') {
         const href: string = element.getAttribute('href') ?? '';
         try {
@@ -295,13 +251,11 @@ namespace FerbToolsJiraReportPopupFeature {
 
   async function copyHtmlToClipboard(html: string): Promise<void> {
     const safeHtml: string = sanitizeReportHtml(html);
-    const plainText: string = safeHtml
+    const plainText: string = new DOMParser().parseFromString(safeHtml
       .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/li>/gi, '\n')
-      .replace(/<[^>]+>/g, '')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-
+      .replace(/<\/t[dh]>/gi, '\t')
+      .replace(/<\/tr>/gi, '\n')
+      .replace(/<\/p>/gi, '\n'), 'text/html').body.textContent ?? '';
     if (typeof ClipboardItem === 'undefined') {
       await navigator.clipboard.writeText(plainText);
       return;
@@ -451,7 +405,7 @@ namespace FerbToolsJiraReportPopupFeature {
         DEFAULT_SETTINGS.role
       ),
       myTasksJql: normalizeJql(reportSettings.myTasksJql, DEFAULT_SETTINGS.myTasksJql),
-      todayDoneJql: normalizeResultJql(reportSettings.todayDoneJql),
+      excludedTicketIds: normalizeExcludedTicketIds(reportSettings.excludedTicketIds),
     };
   }
 
@@ -467,6 +421,11 @@ namespace FerbToolsJiraReportPopupFeature {
     }
   }
 
+  function normalizeExcludedTicketIds(candidate: unknown): string[] {
+    const text: string = Array.isArray(candidate) ? candidate.filter((value: unknown): value is string => typeof value === 'string').join(' ') : typeof candidate === 'string' ? candidate : '';
+    return [...new Set(text.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
+  }
+
   function normalizeRole(candidate: unknown, fallback: string): string {
     if (typeof candidate !== 'string') {
       return fallback;
@@ -479,28 +438,6 @@ namespace FerbToolsJiraReportPopupFeature {
     return typeof candidate === 'string' && candidate.trim() ? candidate.trim() : fallback;
   }
 
-  function normalizeResultJql(candidate: unknown): string {
-    const value: string = normalizeJql(candidate, DEFAULT_SETTINGS.todayDoneJql);
-    return value === LEGACY_TODAY_DONE_JQL ? DEFAULT_TODAY_DONE_JQL : value;
-  }
-
-  function normalizeResultDate(value: string): string {
-    if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(value)) {
-      throw new Error('Chọn ngày hợp lệ cho Result.');
-    }
-    return value;
-  }
-
-  function getTodayDateInput(): string {
-    const today = new Date();
-    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  }
-
-  function formatDateDisplay(value: string): string {
-    const [year, month, day]: string[] = value.split('-');
-    return `${day}/${month}/${year}`;
-  }
-
   function extractLegacyRole(candidate: unknown): string {
     if (typeof candidate !== 'string') {
       return '';
@@ -511,13 +448,12 @@ namespace FerbToolsJiraReportPopupFeature {
   }
 
   function normalizeReport(candidate: unknown): JiraReportResult | null {
-    if (!isRecord(candidate) || typeof candidate.workHtml !== 'string' || typeof candidate.resultHtml !== 'string') {
+    if (!isRecord(candidate) || typeof candidate.workHtml !== 'string') {
       return null;
     }
 
     return {
       workHtml: candidate.workHtml,
-      resultHtml: candidate.resultHtml,
       warnings: Array.isArray(candidate.warnings) ? candidate.warnings.filter((warning: unknown): warning is string => typeof warning === 'string') : [],
     };
   }
