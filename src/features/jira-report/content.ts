@@ -60,19 +60,21 @@ namespace FerbToolsJiraReportContentFeature {
     const excludedIds = new Set((settings.excludedTicketIds ?? []).map(key => key.trim().toUpperCase()));
     const loggedRows: Array<{ row: JiraIssueRow; seconds: number }> = [];
     for (const row of yesterdayRows) {
-      if (excludedIds.has(row.key.toUpperCase())) continue;
       const spent = await fetchDayWorklog(row.key, accountId, previousKey);
       if (spent > 0) loggedRows.push({ row, seconds: spent });
     }
     const todayRows = openRows.filter(row => !excludedIds.has(row.key.toUpperCase()) && !row.isDone && (
       (row.dueDate !== null && row.dueDate.getTime() <= today.getTime()) ||
-      row.startDate?.getTime() === today.getTime()
+      row.startDate?.getTime() === today.getTime() ||
+      (row.startDate !== null && row.dueDate !== null &&
+        row.startDate.getTime() <= today.getTime() && today.getTime() <= row.dueDate.getTime())
     ));
     const yesterdayLabel = previous.getDay() === 5 && today.getDay() === 1 ? 'Last Friday' : 'Yesterday';
+    const descriptions = settings.descriptionOverrides ?? {};
     return {
-      workHtml: buildTable(`1/ ${yesterdayLabel}`, loggedRows, true)
+      workHtml: buildTable(`1/ ${yesterdayLabel}`, loggedRows, true, descriptions)
         + '<p><br></p>'
-        + buildTable('2/ Today', todayRows.map(row => ({ row, seconds: 0 })), false),
+        + buildTable('2/ Today', todayRows.map(row => ({ row, seconds: 0 })), false, descriptions),
       warnings: [],
     };
   }
@@ -112,16 +114,19 @@ namespace FerbToolsJiraReportContentFeature {
     return (hours ? hours + 'h' : '') + (minutes % 60 ? (minutes % 60) + 'm' : '') || '0m';
   }
 
-  function buildTable(label: string, entries: Array<{ row: JiraIssueRow; seconds: number }>, logged: boolean): string {
+  function buildTable(label: string, entries: Array<{ row: JiraIssueRow; seconds: number }>, logged: boolean, descriptions: Record<string, string>): string {
     const total = entries.reduce((sum, entry) => sum + (logged ? entry.seconds : entry.row.originalSeconds), 0);
     const heading = `<p><strong>${label} - Total workload: ${logged ? duration(total) : 'h'}/8h</strong></p>${logged ? '<p><br></p>' : ''}`;
     const rows = entries.map(({ row, seconds: spent }) => {
-      const description = [row.summary, row.parent].filter(Boolean).map(escapeHtml).join(' | ');
+      const override = descriptions[row.key.toUpperCase()];
+      const description = typeof override === 'string' && override.trim()
+        ? escapeHtml(override.trim())
+        : [row.summary, row.parent].filter(Boolean).map(escapeHtml).join(' | ');
       const due = row.dueDate ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).format(row.dueDate).replace(/ /g, '-') : '';
       const estimate = duration(row.originalSeconds);
       return `<tr><td><a href="${escapeHtml(row.keyUrl)}">${escapeHtml(row.key)}</a></td><td>${description}</td><td>${due}</td><td>${escapeHtml(row.statusName)}</td><td>${logged ? duration(spent) : 'h'}/${estimate}</td><td><br></td></tr>`;
     }).join('');
-    return heading + '<table><thead><tr><th>Ticket</th><th>Description</th><th>Due date</th><th>Status</th><th>TS/OE</th><th>Note</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    return heading + `<table data-report-section="${logged ? 'yesterday' : 'today'}"><thead><tr><th>Ticket</th><th>Description</th><th>Due date</th><th>Status</th><th>TS/OE</th><th>Note</th></tr></thead><tbody>` + rows + '</tbody></table>';
   }
 
   async function searchIssues(jql: string): Promise<JiraIssueRow[]> {

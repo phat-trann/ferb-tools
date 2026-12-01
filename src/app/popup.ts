@@ -74,6 +74,7 @@ namespace FerbToolsPopup {
         siteUrlInput: getElementById('jira-worklog-site-url', HTMLInputElement),
         myTasksJqlInput: getElementById('jira-report-my-tasks-jql', HTMLTextAreaElement),
         excludedTicketIdsInput: getElementById('jira-report-excluded-ticket-ids', HTMLTextAreaElement),
+        descriptionOverridesInput: getElementById('jira-report-description-overrides', HTMLTextAreaElement),
         workGenerateButton: getElementById('jira-work-plan-generate-button', HTMLButtonElement),
         copyWorkButton: getElementById('jira-report-copy-work-button', HTMLButtonElement),
         workPreview: getElementById('jira-report-work-preview', HTMLDivElement),

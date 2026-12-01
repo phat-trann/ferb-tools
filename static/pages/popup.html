@@ -723,6 +723,33 @@
       .report-preview th { background: var(--surface-soft); }
       .report-preview td:last-child { min-width: 80px; }
 
+      .report-ticket-action {
+        width: 22px;
+        height: 22px;
+        margin-left: 6px;
+        padding: 0;
+        border: 1px solid var(--border-strong);
+        border-radius: 4px;
+        background: var(--surface);
+        color: var(--danger);
+        box-shadow: none;
+        font-size: 16px;
+        line-height: 1;
+        vertical-align: middle;
+      }
+
+      .report-remove-ticket:hover:not(:disabled) {
+        background: var(--surface-muted);
+        color: var(--danger-hover);
+      }
+
+      .report-exclude-ticket { color: var(--primary); }
+
+      .report-exclude-ticket:hover:not(:disabled) {
+        background: var(--primary-soft);
+        color: var(--primary-hover);
+      }
+
       .worklog-preview {
         max-height: 220px;
         padding: 8px;
@@ -878,7 +905,7 @@
             </div>
           </div>
           <div class="top-actions">
-            <span id="version" class="version-pill">v1.21.0</span>
+            <span id="version" class="version-pill">v1.22.0</span>
             <button id="settings-open-button" class="icon-button" type="button" title="Settings" aria-label="Open settings" aria-controls="settings-drawer" aria-expanded="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <circle cx="12" cy="12" r="3"></circle>
@@ -1043,9 +1070,14 @@
                   <textarea id="jira-report-my-tasks-jql" spellcheck="false">assignee = currentUser() AND statusCategory != Done ORDER BY duedate ASC</textarea>
                   </label>
                   <label>
-                  <span>Ticket IDs loại khỏi Work Plan (cả Yesterday và Today)</span>
-                  <textarea id="jira-report-excluded-ticket-ids" spellcheck="false" placeholder="TE20-12345, TE20-67890" aria-label="Ticket IDs loại khỏi Work Plan"></textarea>
-                  <span>Ngăn cách bằng xuống dòng, dấu phẩy hoặc chấm phẩy. Tự lưu khi thay đổi.</span>
+                    <span>Ticket IDs loại khỏi Work Plan (chỉ Today)</span>
+                    <textarea id="jira-report-excluded-ticket-ids" spellcheck="false" placeholder="TE20-12345, TE20-67890" aria-label="Ticket IDs loại khỏi Work Plan (chỉ Today)"></textarea>
+                    <span>Ngăn cách bằng xuống dòng, dấu phẩy hoặc chấm phẩy. Tự lưu; áp dụng khi Run Plan. Yesterday không bị ảnh hưởng.</span>
+                  </label>
+                  <label>
+                    <span>Description tùy chỉnh theo ticket (Yesterday và Today)</span>
+                    <textarea id="jira-report-description-overrides" spellcheck="false" placeholder="TE20-12345 - Daily report&#10;TE20-67890 - Daily check" aria-label="Description tùy chỉnh theo ticket"></textarea>
+                    <span>Mỗi dòng: TICKET-ID - Description mới. Tự lưu; áp dụng khi Run Plan. Xóa dòng để dùng lại Description từ Jira. Nếu trùng ID, dùng dòng cuối.</span>
                   </label>
                 </div>
               </section>
@@ -1135,6 +1167,7 @@
                   <span>Work Plan</span>
                   <button id="jira-report-copy-work-button" class="report-copy-button" type="button">Copy</button>
                 </div>
+                <p class="note">Today: × bỏ lần này · ⊘ lưu loại trừ cho các lần sau (gỡ ID trong Settings). Run Plan tạo lại theo config.</p>
                 <div id="jira-report-work-preview" class="report-preview" contenteditable="true"></div>
               </div>
             </div>

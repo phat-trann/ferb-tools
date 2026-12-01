@@ -10,6 +10,7 @@ namespace FerbToolsJiraReportPopupFeature {
     role: 'DEV',
     myTasksJql: DEFAULT_MY_TASKS_JQL,
     excludedTicketIds: [],
+    descriptionOverrides: {},
   };
 
   export interface Elements {
@@ -18,6 +19,7 @@ namespace FerbToolsJiraReportPopupFeature {
     siteUrlInput: HTMLInputElement;
     myTasksJqlInput: HTMLTextAreaElement;
     excludedTicketIdsInput: HTMLTextAreaElement;
+    descriptionOverridesInput: HTMLTextAreaElement;
     workGenerateButton: HTMLButtonElement;
     copyWorkButton: HTMLButtonElement;
     workPreview: HTMLDivElement;
@@ -44,7 +46,48 @@ namespace FerbToolsJiraReportPopupFeature {
       void copyPreview(elements.copyWorkButton, elements.workPreview.innerHTML);
     });
 
-    [elements.siteUrlInput, elements.roleInput, elements.myTasksJqlInput, elements.excludedTicketIdsInput].forEach((input: HTMLInputElement | HTMLTextAreaElement): void => {
+    elements.workPreview.addEventListener('click', (event: MouseEvent): void => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest<HTMLButtonElement>('button[data-report-control]');
+      if (!button || !elements.workPreview.contains(button)) return;
+      const action = button.dataset.reportControl;
+      if (action !== 'remove-ticket' && action !== 'exclude-ticket') return;
+      event.preventDefault();
+      event.stopPropagation();
+      void removeTodayTicket(button, action === 'exclude-ticket');
+    });
+
+    async function removeTodayTicket(button: HTMLButtonElement, permanently: boolean): Promise<void> {
+      if (busy || button.closest('table') !== getTodayTable()) return;
+      const row = button.closest('tr');
+      const parent = row?.parentNode;
+      if (!row || !parent) return;
+      const key = button.dataset.ticketKey ?? row.cells[0]?.querySelector('a')?.textContent ?? '';
+      if (!key) return;
+      const nextSibling = row.nextSibling;
+      busy = true;
+      setBusy(true);
+      try {
+        const settings = permanently ? readSettingsFromForm() : undefined;
+        if (settings) settings.excludedTicketIds = normalizeExcludedTicketIds([...settings.excludedTicketIds, key]);
+        row.remove();
+        const report = { ...lastReport, workHtml: sanitizeReportHtml(elements.workPreview.innerHTML) };
+        await writeLastReport(report, settings);
+        lastReport = report;
+        if (settings) elements.excludedTicketIdsInput.value = settings.excludedTicketIds.join('\n');
+        setStatus(permanently
+          ? `Đã thêm ${key} vào danh sách loại trừ Today. Gỡ ID trong Settings để hiện lại.`
+          : `Đã bỏ ${key} khỏi Today. Run Plan để tạo lại theo config.`);
+      } catch (error: unknown) {
+        parent.insertBefore(row, nextSibling?.parentNode === parent ? nextSibling : null);
+        setStatus(error instanceof Error ? error.message : 'Lưu report đã chỉnh lỗi.');
+      } finally {
+        setBusy(false);
+        busy = false;
+      }
+    }
+
+    [elements.siteUrlInput, elements.roleInput, elements.myTasksJqlInput, elements.excludedTicketIdsInput, elements.descriptionOverridesInput].forEach((input: HTMLInputElement | HTMLTextAreaElement): void => {
       input.addEventListener('change', (): void => {
         void saveSettings();
       });
@@ -121,6 +164,9 @@ namespace FerbToolsJiraReportPopupFeature {
       elements.workGenerateButton.disabled = isBusy;
       elements.copyWorkButton.disabled = isBusy;
       elements.workGenerateButton.textContent = isBusy ? '...' : 'Run Plan';
+      elements.workPreview.querySelectorAll<HTMLButtonElement>('button[data-report-control]').forEach(button => {
+        button.disabled = isBusy;
+      });
       if (status) setStatus(status);
     }
 
@@ -146,6 +192,7 @@ namespace FerbToolsJiraReportPopupFeature {
         role: normalizeRole(elements.roleInput.value, DEFAULT_SETTINGS.role),
         myTasksJql: normalizeJql(elements.myTasksJqlInput.value, DEFAULT_SETTINGS.myTasksJql),
         excludedTicketIds: normalizeExcludedTicketIds(elements.excludedTicketIdsInput.value),
+        descriptionOverrides: parseDescriptionOverrides(elements.descriptionOverridesInput.value),
       };
     }
 
@@ -154,6 +201,8 @@ namespace FerbToolsJiraReportPopupFeature {
       elements.roleInput.value = settings.role;
       elements.myTasksJqlInput.value = settings.myTasksJql;
       elements.excludedTicketIdsInput.value = settings.excludedTicketIds.join('\n');
+      elements.descriptionOverridesInput.value = Object.entries(settings.descriptionOverrides)
+        .map(([key, description]) => `${key} - ${description}`).join('\n');
     }
 
     async function loadLastReport(): Promise<void> {
@@ -174,6 +223,33 @@ namespace FerbToolsJiraReportPopupFeature {
 
     function renderReport(report: JiraReportResult): void {
       elements.workPreview.innerHTML = sanitizeReportHtml(report.workHtml);
+      getTodayTable()?.querySelectorAll<HTMLTableRowElement>('tbody > tr').forEach(row => {
+        const cell = row.cells[0];
+        if (!cell) return;
+        const key = cell.querySelector('a')?.textContent ?? 'ticket';
+        const actions = [
+          { action: 'remove-ticket', className: 'report-remove-ticket', label: '×', title: `Bỏ ${key} khỏi Today` },
+          { action: 'exclude-ticket', className: 'report-exclude-ticket', label: '⊘', title: `Luôn loại ${key} khỏi Today (lưu vào Settings)` },
+        ];
+        for (const action of actions) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = `report-ticket-action ${action.className}`;
+          button.dataset.reportControl = action.action;
+          button.dataset.ticketKey = key;
+          button.setAttribute('contenteditable', 'false');
+          button.textContent = action.label;
+          button.title = action.title;
+          button.setAttribute('aria-label', action.title);
+          button.disabled = busy;
+          cell.appendChild(button);
+        }
+      });
+    }
+
+    function getTodayTable(): HTMLTableElement | null {
+      return elements.workPreview.querySelector<HTMLTableElement>('table[data-report-section="today"]')
+        ?? elements.workPreview.querySelectorAll('table').item(1);
     }
   }
 
@@ -183,6 +259,7 @@ namespace FerbToolsJiraReportPopupFeature {
     }
 
     const doc: Document = new DOMParser().parseFromString(rawHtml, 'text/html');
+    doc.querySelectorAll('[data-report-control]').forEach(control => control.remove());
     doc.querySelectorAll('p').forEach((paragraph: HTMLParagraphElement): void => {
       if (paragraph.textContent?.trim() === 'TS/OE: Time spent / Original estimate') paragraph.remove();
     });
@@ -213,7 +290,11 @@ namespace FerbToolsJiraReportPopupFeature {
 
       const cleanElement: HTMLElement = document.createElement(tagName.toLowerCase());
       if (tagName === 'P') cleanElement.setAttribute('style', 'margin:0;');
-      if (tagName === 'TABLE') cleanElement.setAttribute('style', 'border-collapse:collapse; width:100%;');
+      if (tagName === 'TABLE') {
+        cleanElement.setAttribute('style', 'border-collapse:collapse; width:100%;');
+        const section = element.getAttribute('data-report-section');
+        if (section === 'today' || section === 'yesterday') cleanElement.setAttribute('data-report-section', section);
+      }
       if (tagName === 'TH' || tagName === 'TD') cleanElement.setAttribute('style', 'border:1px solid #94a3b8; padding:6px; text-align:left;');
       if (tagName === 'A') {
         const href: string = element.getAttribute('href') ?? '';
@@ -336,11 +417,12 @@ namespace FerbToolsJiraReportPopupFeature {
     });
   }
 
-  async function writeLastReport(report: JiraReportResult): Promise<void> {
+  async function writeLastReport(report: JiraReportResult, settings?: JiraReportSettings): Promise<void> {
     return new Promise((resolve: () => void, reject: (reason?: unknown) => void): void => {
       chrome.storage.local.set(
         {
           [JIRA_REPORT_STORAGE_KEY]: report,
+          ...(settings ? { [JIRA_REPORT_SETTINGS_STORAGE_KEY]: settings } : {}),
         },
         (): void => {
           if (chrome.runtime.lastError) {
@@ -406,6 +488,7 @@ namespace FerbToolsJiraReportPopupFeature {
       ),
       myTasksJql: normalizeJql(reportSettings.myTasksJql, DEFAULT_SETTINGS.myTasksJql),
       excludedTicketIds: normalizeExcludedTicketIds(reportSettings.excludedTicketIds),
+      descriptionOverrides: normalizeDescriptionOverrides(reportSettings.descriptionOverrides),
     };
   }
 
@@ -422,8 +505,34 @@ namespace FerbToolsJiraReportPopupFeature {
   }
 
   function normalizeExcludedTicketIds(candidate: unknown): string[] {
-    const text: string = Array.isArray(candidate) ? candidate.filter((value: unknown): value is string => typeof value === 'string').join(' ') : typeof candidate === 'string' ? candidate : '';
+    const text = Array.isArray(candidate)
+      ? candidate.filter((value: unknown): value is string => typeof value === 'string').join(' ')
+      : typeof candidate === 'string' ? candidate : '';
     return [...new Set(text.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
+  }
+
+  function parseDescriptionOverrides(value: string): Record<string, string> {
+    const overrides: Record<string, string> = {};
+    value.split(/\r?\n/).forEach((line, index) => {
+      if (!line.trim()) return;
+      const match = line.match(/^\s*([a-z][a-z0-9_]*-\d+)\s+-\s+(.+?)\s*$/i);
+      if (!match || !match[2].trim()) {
+        throw new Error(`Description tùy chỉnh dòng ${index + 1}: dùng dạng TE20-12345 - Description mới, không để trống Description.`);
+      }
+      overrides[match[1].toUpperCase()] = match[2].trim();
+    });
+    return overrides;
+  }
+
+  function normalizeDescriptionOverrides(candidate: unknown): Record<string, string> {
+    const overrides: Record<string, string> = {};
+    if (!isRecord(candidate)) return overrides;
+    for (const [key, value] of Object.entries(candidate)) {
+      if (/^[a-z][a-z0-9_]*-\d+$/i.test(key.trim()) && typeof value === 'string' && value.trim()) {
+        overrides[key.trim().toUpperCase()] = value.trim();
+      }
+    }
+    return overrides;
   }
 
   function normalizeRole(candidate: unknown, fallback: string): string {

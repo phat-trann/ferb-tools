@@ -1,6 +1,15 @@
 # Version history
 
-Current version: `1.21.0`. Related patch releases are grouped below.
+Current version: `1.22.0`. Related patch releases are grouped below.
+
+## 1.22.0
+
+- Includes open Today tickets throughout their Start date–Due date range, while keeping tickets starting today, due today, or overdue.
+- Applies saved ticket exclusions to Today only; Yesterday keeps all personal worklogs and their workload total.
+- Adds × to remove a Today ticket from this report and ⊘ to also exclude it from future runs. Both buttons are omitted when copying.
+- Saves ticket removals across popup sessions and restores the row if saving fails. Run Plan rebuilds the report using current settings.
+- Adds custom Descriptions for Yesterday and Today using `TICKET-ID - Description`, with validation and safe plain-text rendering.
+- Updates the website and usage guide, and adds popup regression tests.
 
 ## 1.21.0
 

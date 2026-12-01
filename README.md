@@ -2,7 +2,7 @@
 
 A Chrome extension for check-in reminders, SFCC content exports, and personal Jira reports. Made by Ferb.
 
-Current version: `1.21.0` · [Download](https://github.com/phat-trann/ferb-tools/releases) · [Version history](CHANGELOG.md)
+Current version: `1.22.0` · [Download](https://github.com/phat-trann/ferb-tools/releases) · [Version history](CHANGELOG.md)
 
 ## Features
 
@@ -12,7 +12,7 @@ Current version: `1.21.0` · [Download](https://github.com/phat-trann/ferb-tools
 | Content Asset Export | Export one SFCC content asset as XML from its detail page. |
 | Content Asset List Export | Export multiple assets into one XML file from the content search page. |
 | Monthly KPI | Review work time, deadlines, bug fixing, production issues, and NCs for a selected month. |
-| Jira Work Plan | Copy editable Yesterday / Today tables with worklogs, estimates, blank notes, and ticket exclusions. |
+| Jira Work Plan | Copy editable Yesterday / Today tables with worklogs, estimates, and blank notes. Remove Today tickets before copying. |
 | Fix SFCC Toolkit URL | Automatically correct Storefront Editing links on STG and DEV sites. |
 
 ## Install
@@ -26,7 +26,9 @@ Current version: `1.21.0` · [Download](https://github.com/phat-trann/ferb-tools
 Open FerbTools from the Chrome toolbar. Select the gear icon for Settings.
 
 - Choose Light, Dark, or System appearance and hide tools you do not use.
-- Exclude ticket IDs from both Work Plan tables and their workload totals in Settings. Separate IDs with newlines, commas, or semicolons.
+- In Settings, list ticket IDs to exclude from Today (separate with newlines, commas, or semicolons), then Run Plan. Yesterday is unchanged.
+- Override a ticket's Description in Settings with one `TE20-12345 - Daily report` per line. Applies to both Yesterday and Today on Run Plan; delete the line to use Jira's description again.
+- After generating Work Plan, click × beside a Today ticket to remove it from this report, or ⊘ to also save it to exclusions for future runs. Remove the ID in Settings to undo a saved exclusion. Run Plan rebuilds the list using your exclusions.
 - Set check-in hours and rounding, SFCC locales and site mapping, or Jira/1Office URLs, Role, and report queries.
 - For SFCC exports, open the content detail page for one asset or the content search page for multiple assets.
 - For Jira and KPI tools, sign in to Jira and 1Office as needed. FerbTools opens or reuses their tabs automatically.
@@ -36,7 +38,7 @@ Open FerbTools from the Chrome toolbar. Select the gear icon for Settings.
 
 Paid annual leave (`1P`) and unpaid leave (`0KL`) do not count as working days.
 
-Work Plan uses your previous weekday's worklogs (Friday on Monday). From My tasks JQL, Today includes open tasks due today, overdue, or starting today; workload is compared with an 8-hour day.
+Work Plan uses your previous weekday's worklogs (Friday on Monday). From My tasks JQL, Today includes open tasks whose Start date–Due date range includes today (both dates inclusive), tasks starting today, and overdue tasks. Workload is compared with an 8-hour day.
 
 Fill in Today’s hours yourself: the heading shows `h/8h`, and each ticket shows `h/OE`, with OE taken from Jira’s Original Estimate.
 

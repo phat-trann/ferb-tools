@@ -113,6 +113,7 @@ interface JiraReportSettings {
   role: string;
   myTasksJql: string;
   excludedTicketIds: string[];
+  descriptionOverrides: Record<string, string>;
 }
 
 interface JiraReportResult {
